@@ -185,6 +185,12 @@ to adapt names. Rows with tools may carry a top-level `tools` list and
 assistant `tool_calls`; `function_calling` is selected automatically for those
 rows.
 
+`assistant.tool_calls` are part of the supervised labels: the ChatML formatter
+renders them as `<tool_call>{json}</tool_call>`, and the `function_calling`
+template renders them in its native format. A top-level `tools` schema is only
+rendered by `function_calling`; with ChatML, put the schema in the system
+message (the ChatML formatter does not render a separate `tools` list).
+
 ### Outputs
 
 Each split is written as `<split>.<format>` with `pack_id` included. A

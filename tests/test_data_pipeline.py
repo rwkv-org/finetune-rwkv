@@ -37,6 +37,20 @@ def test_normalize_messages_and_role_aliases():
     assert tools is None
 
 
+def test_normalize_keeps_tool_calls():
+    row = {"messages": [
+        {"role": "user", "content": "weather?"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"type": "function", "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\": \"Paris\"}",
+            }},
+        ]},
+    ]}
+    messages, _ = normalize_row(row, SOURCE)
+    assert messages[1]["tool_calls"][0]["function"]["name"] == "get_weather"
+
+
 def test_normalize_prompt_response_fallback():
     messages, _ = normalize_row(
         {"prompt": "2+2?", "response": "4"}, SOURCE)

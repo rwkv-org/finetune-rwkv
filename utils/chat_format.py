@@ -32,7 +32,7 @@ Two details the stock Jinja template hides:
 
 Usage::
 
-    from sft_format import encode_sft, chat_prompt
+    from chat_format import encode_sft, chat_prompt
 
     ids, labels = encode_sft(tok, [{"role": "user", "content": "1+1=?"},
                                    {"role": "assistant", "content": "2"}])
@@ -41,12 +41,13 @@ Usage::
 
     prompt = chat_prompt(tok, messages)     # inference, no trailing newline
 
-Run ``python tests/sft_format.py`` for a self-check.
+Run ``python utils/chat_format.py --model DIR`` for a self-check.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from typing import Iterable, Sequence
 
@@ -158,6 +159,30 @@ def build_pieces(
             elif role == "assistant":
                 add(f"{IM_START}assistant\n", False)
                 content = clean(message.get("content", ""))
+                # Structured tool calls used to be dropped here, which left
+                # the model trained to "reason then stop" instead of emitting
+                # a call.  Render them with the same <tool_call> convention
+                # used by the serving stack.
+                for call in message.get("tool_calls") or []:
+                    if isinstance(call, str):
+                        try:
+                            call = json.loads(call)
+                        except json.JSONDecodeError:
+                            continue
+                    if not isinstance(call, dict):
+                        continue
+                    function = call.get("function") or call
+                    arguments = function.get("arguments")
+                    if isinstance(arguments, str):
+                        try:
+                            arguments = json.loads(arguments)
+                        except json.JSONDecodeError:
+                            pass
+                    payload = {"name": function.get("name"),
+                               "arguments": arguments}
+                    content += ("\n<tool_call>\n"
+                                + json.dumps(payload, ensure_ascii=False)
+                                + "\n</tool_call>")
                 if think == "closed":
                     # Qwen3.8 non-thinking prompt: an empty reasoning block the
                     # model has to close immediately.  It is prompt bytes, so

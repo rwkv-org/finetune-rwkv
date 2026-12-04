@@ -172,10 +172,11 @@ def encode_with_template(tokenizer, messages, tools, prompt_style):
 def encode_example(tokenizer, messages, tools, prompt_style, think_mode="auto"):
     """Return (ids, assistant_labels) without truncation or packing."""
     if prompt_style == "chatml":
-        if has_tool_use(messages, tools):
+        if tools:
             raise ValueError(
-                "the ChatML formatter does not render tool definitions; "
-                "use a model/template with function-calling support")
+                "the ChatML formatter does not render a top-level `tools` "
+                "schema; put the schema in the system prompt, or use the "
+                "function_calling style")
         return encode_sft(
             tokenizer, messages, style="chatml", think=think_mode
         )
