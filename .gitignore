@@ -1,0 +1,30 @@
+# environments / caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.idea/
+.vscode/
+.DS_Store
+
+# training outputs / run artefacts
+outputs/
+checkpoints/
+step_logs/
+swanlog/
+wandb/
+*.pth
+*.pt
+*.safetensors
+*.log
+*.bin
+*.idx
+*.jsonl
+!data/sample_messages.jsonl
+
+# local scratch
+*.orig
+*.rej

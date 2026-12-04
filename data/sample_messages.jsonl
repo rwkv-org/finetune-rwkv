@@ -1,0 +1,4 @@
+{"messages": [{"role": "system", "content": "You are a helpful assistant."}, {"role": "user", "content": "What is 2 + 2?"}, {"role": "assistant", "content": "4"}]}
+{"messages": [{"role": "system", "content": "You are a helpful assistant."}, {"role": "user", "content": "Write a Python function that returns the square of an integer."}, {"role": "assistant", "content": "def square(x):\n    return x * x"}]}
+{"messages": [{"role": "user", "content": "Name the capital of France."}, {"role": "assistant", "content": "Paris."}, {"role": "user", "content": "And of Japan?"}, {"role": "assistant", "content": "Tokyo."}]}
+{"messages": [{"role": "system", "content": "You are a concise assistant."}, {"role": "user", "content": "Summarise the plot of Romeo and Juliet in one sentence."}, {"role": "assistant", "content": "Two young lovers from feuding families die, and their deaths reconcile the families."}]}

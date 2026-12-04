@@ -1,0 +1,15 @@
+torch>=2.9
+transformers>=5.0
+trl>=1.18
+peft>=0.18
+accelerate>=1.10
+datasets>=4.0
+safetensors>=0.4
+numpy>=1.24
+pyarrow>=15
+swanlab>=0.10
+
+# MTP FLA backend: the 0.6 PyPI pair has chunk_rwkv7(safe_gate=...);
+# official main also has it. Keep 0.6 for reproducibility.
+flash-linear-attention==0.6.0
+fla-core==0.6.0
