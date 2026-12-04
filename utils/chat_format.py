@@ -122,6 +122,12 @@ def build_pieces(
         raise ValueError(f"unknown style: {style!r}")
     if style == "bot" and think not in ("closed", "none", "open"):
         raise ValueError(f"unknown think mode: {think!r}")
+    if style == "bot" and any(
+            message.get("role") == "assistant" and message.get("tool_calls")
+            for message in messages):
+        raise ValueError(
+            "the native bot format has no tool-call rendering; use "
+            "style='chatml' or the model's function_calling template")
 
     chunks: list[str] = []
     spans: list[tuple[int, int]] = []

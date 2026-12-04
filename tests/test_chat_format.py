@@ -4,6 +4,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "utils"))
 
@@ -28,6 +30,17 @@ def test_chatml_renders_structured_tool_calls():
     supervised = text[spans[0][0]:spans[0][1]]
     assert "<tool_call>" in supervised
     assert "get_weather" in supervised
+
+
+def test_bot_rejects_tool_calls_instead_of_dropping_them():
+    messages = [
+        {"role": "user", "content": "weather?"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"type": "function", "function": {"name": "get_weather"}},
+        ]},
+    ]
+    with pytest.raises(ValueError, match="no tool-call rendering"):
+        build_pieces(messages, style="bot", think="none")
 
 
 def test_bot_render_keeps_answer():
