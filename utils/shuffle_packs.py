@@ -34,6 +34,12 @@ def main():
         for f in schema
     ])
     table = pq.read_table(args.src).cast(wide)
+    # The data pipeline already writes pack_id; replace it with the new
+    # training position instead of creating a duplicate column.
+    existing = [name for name in ("pack_id", "src_row")
+                if name in table.column_names]
+    if existing:
+        table = table.drop(existing)
     n = table.num_rows
 
     order = np.random.RandomState(args.seed).permutation(n)
