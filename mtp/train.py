@@ -1,9 +1,9 @@
 #!/usr/bin/env python
 """Train a frozen-base LightMTP draft head on a converted RWKV-7 HF model.
 
-Supports single-process and Accelerate/DDP, packed JSONL, raw binidx windows,
-and weighted binidx mixtures.  The base model is frozen; only the shared
-LightMTP block is trained.
+Consumes the packed JSONL produced by utils/data_pipeline.py and supports
+single-process as well as Accelerate/DDP training.  The base model is frozen;
+only the shared LightMTP block is trained.
 """
 from __future__ import annotations
 
@@ -28,8 +28,7 @@ sys.path.insert(0, str(_ROOT / "utils"))
 from accelerate import Accelerator  # noqa: E402
 from transformers import AutoModelForCausalLM  # noqa: E402
 
-from packing import (BinidxWindowDataset, MixtureBinidxDataset,  # noqa: E402
-                     PackedDataset, build_targets, collate)
+from packing import PackedDataset, build_targets, collate  # noqa: E402
 from .checkpoint import (load_mtp_state, save_mtp_safetensors,  # noqa: E402
                          state_dict_for_save)
 from .head import MTPHead  # noqa: E402
@@ -89,7 +88,7 @@ def mtp_loss(base, head, batch, depth, criterion, step_weights,
             if lengths.size(1) != 1 or not bool((lengths == seqlen).all()):
                 raise ValueError(
                     "micro-batch>1 currently requires one fixed-length "
-                    "segment per row (binidx windows)")
+                    "segment per row")
             # One row with B isolated packed segments.  The model's
             # cu_seqlens path resets attention at each segment.
             flat_ids = input_ids.reshape(1, bsz * seqlen)
@@ -184,20 +183,12 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True,
                     help="converted RWKV-7 HF directory")
-    data = ap.add_mutually_exclusive_group(required=True)
-    data.add_argument("--train-file", help="packed SFT JSONL")
-    data.add_argument("--train-bin",
-                      help="Megatron .bin/.idx prefix (e.g. data/binidx/train)")
-    data.add_argument("--train-mix",
-                      help="JSON with weighted binidx sources and total_docs")
-    ap.add_argument("--val-file", default=None)
-    ap.add_argument("--val-bin", default=None)
-    ap.add_argument("--ctx-len", type=int, default=2048)
-    ap.add_argument("--limit-docs", type=int, default=0,
-                    help="use only the first N docs (binidx) or mixture "
-                         "samples; 0 = all")
+    ap.add_argument("--train-file", required=True,
+                    help="packed SFT JSONL produced by the data pipeline")
+    ap.add_argument("--val-file", default=None,
+                    help="optional packed validation JSONL")
     ap.add_argument("--boundary-margin", type=int, default=-1,
-                    help="-1: depth for JSONL, 0 for binidx")
+                    help="-1 uses depth as the packed-segment margin")
     ap.add_argument("--output-dir", required=True)
     ap.add_argument("--max-steps", type=int, default=100)
     ap.add_argument("--lr", type=float, default=6e-4)
@@ -209,7 +200,7 @@ def main() -> int:
     ap.add_argument("--weight-decay", type=float, default=0.0)
     ap.add_argument("--grad-accum", type=int, default=1)
     ap.add_argument("--micro-batch", type=int, default=1,
-                    help="sequences per forward per rank")
+                    help="must be 1 for packed JSONL; use --grad-accum instead")
     ap.add_argument("--depth", type=int, default=4)
     ap.add_argument("--loss-gamma", type=float, default=4.0)
     ap.add_argument("--loss-chunk", type=int, default=2048)
@@ -232,6 +223,11 @@ def main() -> int:
     ap.add_argument("--swanlab-mode", default="online",
                     choices=["online", "offline", "local", "disabled"])
     args = ap.parse_args()
+    if args.micro_batch != 1:
+        raise SystemExit(
+            "packed JSONL rows contain several segments; use --micro-batch 1 "
+            "and raise --grad-accum for a larger effective batch"
+        )
 
     accelerator = Accelerator(
         gradient_accumulation_steps=args.grad_accum,
@@ -258,40 +254,14 @@ def main() -> int:
         print(f"[mtp] depth={args.depth} ffn={ffn} trainable={n/1e6:.1f}M",
               flush=True)
 
-    if args.train_mix:
-        mix = json.loads(Path(args.train_mix).read_text())
-        total_docs = args.limit_docs or int(mix.get("total_docs", 0))
-        if total_docs <= 0:
-            raise SystemExit(
-                "--train-mix requires a positive `total_docs` in the JSON "
-                "file, or an explicit --limit-docs"
-            )
-        train_ds = MixtureBinidxDataset(
-            mix["sources"], total_docs=total_docs,
-            seed=int(mix.get("seed", 20261114)), ctx_len=args.ctx_len)
-        if accelerator.is_main_process:
-            print(f"[data] mixture sources={len(mix['sources'])} "
-                  f"counts={train_ds.source_counts}", flush=True)
-    elif args.train_bin:
-        train_ds = BinidxWindowDataset(args.train_bin, args.ctx_len,
-                                       args.limit_docs)
-    else:
-        train_ds = PackedDataset(args.train_file)
-
-    val_ds = None
-    if args.val_bin:
-        val_ds = BinidxWindowDataset(args.val_bin, args.ctx_len,
-                                     args.limit_docs)
-    elif args.val_file:
-        val_ds = PackedDataset(args.val_file)
+    train_ds = PackedDataset(args.train_file)
+    val_ds = PackedDataset(args.val_file) if args.val_file else None
 
     boundary_margin = args.boundary_margin
     if boundary_margin < 0:
-        boundary_margin = 0 if (args.train_bin or args.train_mix) else args.depth
+        boundary_margin = args.depth
     if accelerator.is_main_process:
-        kind = "mixture" if args.train_mix else (
-            "binidx" if args.train_bin else "jsonl")
-        print(f"[data] {kind} boundary_margin={boundary_margin}", flush=True)
+        print(f"[data] jsonl boundary_margin={boundary_margin}", flush=True)
 
     train_loader = DataLoader(train_ds, batch_size=args.micro_batch,
                               shuffle=True, num_workers=args.num_workers,

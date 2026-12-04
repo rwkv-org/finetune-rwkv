@@ -3,7 +3,7 @@
 #
 #   NUM_PROCESSES=8 ./run_mtp_8gpu.sh \
 #       --model /path/to/converted-rwkv7-hf \
-#       --train-bin /path/to/binidx/train --ctx-len 2048 \
+#       --train-file /path/to/packed/train.jsonl \
 #       --output-dir outputs/mtp-8gpu \
 #       --depth 4 --lr 6e-4 --warmup 47 --loss-gamma 4.0 \
 #       --grad-accum 32 --max-steps 1000

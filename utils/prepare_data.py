@@ -200,7 +200,7 @@ def _init_worker(model, style, think_mode):
     _WORKER["think"] = think_mode
 
 
-def _style_for(style, messages, tools):
+def choose_style(style, messages, tools):
     if style:
         return style
     return "function_calling" if has_tool_use(messages, tools) else "bot"
@@ -208,7 +208,7 @@ def _style_for(style, messages, tools):
 
 def _encode_one(item):
     messages, tools = item
-    style = _style_for(_WORKER["style"], messages, tools)
+    style = choose_style(_WORKER["style"], messages, tools)
     try:
         return encode_example(
             _WORKER["tok"], messages, tools, style, _WORKER["think"]
@@ -314,7 +314,7 @@ def main():
                 examples.append((ids, labels))
     else:
         for messages, tools in rows:
-            style = _style_for(args.prompt_style, messages, tools)
+            style = choose_style(args.prompt_style, messages, tools)
             try:
                 ids, labels = encode_example(
                     tokenizer, messages, tools, style, args.think_mode

@@ -1,0 +1,39 @@
+{
+  "tokenizer": "/path/to/converted-rwkv7-hf",
+  "sources": [
+    {
+      "path": "data/raw/train.jsonl",
+      "format": "auto",
+      "messages_field": "messages",
+      "tools_field": "tools",
+      "system_field": null,
+      "limit": 0
+    },
+    {
+      "path": "data/raw/extra.parquet",
+      "format": "parquet",
+      "messages_field": "messages",
+      "tools_field": "tools",
+      "system_field": null,
+      "limit": 0
+    }
+  ],
+  "output_dir": "data/processed",
+  "output_format": "jsonl",
+  "pack_len": 4096,
+  "val_ratio": 0.02,
+  "test_ratio": 0.0,
+  "seed": 42,
+  "prompt_style": "auto",
+  "think_mode": "auto",
+  "workers": 1,
+  "max_samples": 0,
+  "filters": {
+    "min_messages": 2,
+    "min_chars": 1,
+    "max_chars": 200000,
+    "min_assistant_tokens": 1,
+    "dedup": true,
+    "drop_empty_assistant": true
+  }
+}

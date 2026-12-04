@@ -5,10 +5,10 @@ Hugging Face format:
 
 - **Packed SFT** with TRL `SFTTrainer`, PEFT LoRA (or full fine-tuning) and
   Accelerate **FSDP2**;
-- **frozen-base LightMTP** draft-head training for speculative decoding, on
-  packed SFT JSONL or raw Megatron `.bin/.idx` data;
-- data preparation, packing verification, adapter merging and deterministic
-  shuffle helpers.
+- **frozen-base LightMTP** draft-head training for speculative decoding, on the
+  packed SFT JSONL produced by the data pipeline;
+- a configurable data pipeline, packing verification, adapter merging and
+  deterministic shuffle helpers.
 
 The repository deliberately does **not** contain datasets, checkpoints or
 site-specific launch recipes. Paths and hyper-parameters are arguments.
@@ -21,9 +21,9 @@ train_mtp.py                CLI for the MTP trainer
 mtp/head.py                 LightMTP block / head and acceptance metrics
 mtp/checkpoint.py           safetensors save/load helpers
 mtp/train.py                frozen-base MTP training loop
-utils/prepare_data.py       messages -> assistant-masked packed JSONL
-utils/packing.py            packing, binidx windows/mixture, MTP targets
-utils/binidx.py             Megatron .bin/.idx reader
+utils/data_pipeline.py      configurable raw sources -> packed train/val/test
+utils/prepare_data.py       single-source shortcut for the same encoders
+utils/packing.py            packing, collate, MTP targets
 utils/chat_format.py        native RWKV "bot" / ChatML formatter
 utils/verify_packing.py     packed vs per-segment equivalence check
 utils/shuffle_packs.py      bake a deterministic order into a parquet file
@@ -31,8 +31,9 @@ utils/merge_adapter.py      merge a LoRA adapter into a standalone model dir
 run_fsdp2.sh                FSDP2 launcher for packed SFT
 run_mtp.sh                  single-process MTP launcher
 run_mtp_8gpu.sh             multi-GPU MTP launcher
+configs/data_pipeline.example.json  example pipeline config
 data/sample_messages.jsonl  tiny smoke dataset
-tests/                      CPU-only packing tests
+tests/                      CPU-only tests
 ```
 
 ## Install
@@ -73,7 +74,7 @@ Tool-calling rows may also contain a top-level `tools` list and assistant
 `tool_calls` / `tool` messages; see the native RWKV-7 chat template for the
 exact rendering.
 
-`prepare_data.py` writes one packed row per line:
+The pipeline and the single-source shortcut write one packed row per line:
 
 ```json
 {
@@ -88,7 +89,115 @@ supervised positions and `-100` for system/user/tool/padding tokens. Do not
 pre-shift labels; the model performs the causal shift and uses `seq_lens` to
 mask the last token of each segment.
 
-## Prepare packed SFT data
+## Data pipeline
+
+`utils/data_pipeline.py` is the complete raw-to-training pipeline:
+
+```text
+JSONL / JSON / Parquet source(s)
+        ↓  normalize to messages
+        ↓  filter + de-duplicate
+        ↓  deterministic train/val/test split
+        ↓  chat format + assistant-only labels
+        ↓  pack to pack_len with seq_lens
+train.jsonl / val.jsonl / test.jsonl   (or .parquet)
+        + stats.json + pipeline_config.json
+```
+
+It is source- and recipe-independent: paths, field names, ratios, filters,
+format and packing are all configuration values.
+
+### Quick start
+
+```bash
+python utils/data_pipeline.py \
+  --tokenizer /path/to/converted-rwkv7-hf \
+  --input data/sample_messages.jsonl \
+  --output-dir data/packed_sample \
+  --pack-len 512 \
+  --val-ratio 0.25
+```
+
+The CLI accepts `--input` multiple times (files, directories or globs):
+
+```bash
+python utils/data_pipeline.py \
+  --tokenizer /path/to/converted-rwkv7-hf \
+  --input data/raw/a.jsonl \
+  --input data/raw/b.parquet \
+  --output-dir data/processed \
+  --pack-len 4096 \
+  --val-ratio 0.02 \
+  --output-format parquet \
+  --workers 8
+```
+
+### Config file
+
+For a reproducible run, copy the example and edit it:
+
+```bash
+cp configs/data_pipeline.example.json my_pipeline.json
+python utils/data_pipeline.py --config my_pipeline.json
+```
+
+The important fields:
+
+| field | meaning |
+|---|---|
+| `tokenizer` | converted RWKV-7 HF directory used for encoding |
+| `sources` | list of `{path, format, messages_field, tools_field, system_field, limit}` |
+| `output_dir` | destination directory |
+| `output_format` | `jsonl` or `parquet` |
+| `pack_len` | tokens per packed row |
+| `val_ratio`, `test_ratio` | deterministic content-hash split ratios |
+| `seed` | split seed |
+| `prompt_style` | `auto`, `bot`, `function_calling` or `chatml` |
+| `think_mode` | `none`, `auto`, `closed` or `open` |
+| `workers` | tokenizer worker processes |
+| `max_samples` | global cap (`0` = no limit) |
+| `filters` | `min_messages`, `min_chars`, `max_chars`, `min_assistant_tokens`, `dedup`, `drop_empty_assistant` |
+
+A source can be a file, a directory (all `.jsonl`, `.json`, `.parquet` and
+their `.gz` variants) or a glob. `format` defaults to `auto`.
+
+### Accepted source schemas
+
+The preferred schema is a `messages` list:
+
+```json
+{"messages": [
+  {"role": "system", "content": "You are a helpful assistant."},
+  {"role": "user", "content": "What is 2 + 2?"},
+  {"role": "assistant", "content": "4"}
+]}
+```
+
+The pipeline also accepts these fallback columns:
+
+```json
+{"prompt": "...", "response": "..."}
+{"instruction": "...", "input": "...", "output": "..."}
+```
+
+Use `messages_field`, `tools_field`, `system_field` and `id_field` in a source
+to adapt names. Rows with tools may carry a top-level `tools` list and
+assistant `tool_calls`; `function_calling` is selected automatically for those
+rows.
+
+### Outputs
+
+Each split is written as `<split>.<format>` with `pack_id` included. A
+`stats.json` records read/normalized/filtered/de-duplicated counts, per-split
+examples, packs, tokens and supervised tokens; `pipeline_config.json` records
+the resolved configuration and source list.
+
+## Quick path: single-source packing
+
+`utils/prepare_data.py` is a smaller convenience wrapper for one input file.
+It shares the same formatter and packer as the pipeline, but it does not do
+multi-source merging, filtering or Parquet output. Use the pipeline above when
+you need those.
 
 ```bash
 python utils/prepare_data.py \
@@ -174,7 +283,7 @@ FlashAttention transformer and a fused LM head.
 The base model is frozen; only the shared LightMTP block is trained. The head
 reuses the base LM head for logits.
 
-### Packed JSONL
+### Single process
 
 ```bash
 MODEL=/path/to/converted-rwkv7-hf \
@@ -184,35 +293,6 @@ OUTPUT=outputs/mtp_sample \
 ./run_mtp.sh --max-steps 100 --depth 4 --lr 6e-4 --warmup 10
 ```
 
-### Megatron binidx
-
-```bash
-MODEL=/path/to/converted-rwkv7-hf \
-TRAIN_BIN=/path/to/binidx/train \
-./run_mtp.sh --ctx-len 2048 --max-steps 1000 --grad-accum 32
-```
-
-`TRAIN_BIN` is a prefix: the reader expects `<prefix>.bin` and `<prefix>.idx`.
-Each sample is a flat `ctx_len`-token window that continues across document
-boundaries, matching RWKV-PEFT's windowing.
-
-### Weighted binidx mixture
-
-```json
-{
-  "sources": [
-    {"path": "/path/to/binidx/a", "weight": 0.85},
-    {"path": "/path/to/binidx/b", "weight": 0.15}
-  ],
-  "total_docs": 100000,
-  "seed": 20261114
-}
-```
-
-`total_docs` (or `--limit-docs`) is required and defines the number of mixture
-samples per epoch; weights are window/token ratios. Pass it with
-`--train-mix mix.json`.
-
 ### Multi-GPU
 
 `run_mtp_8gpu.sh` is a thin `accelerate launch` wrapper:
@@ -220,8 +300,8 @@ samples per epoch; weights are window/token ratios. Pass it with
 ```bash
 NUM_PROCESSES=8 ./run_mtp_8gpu.sh \
   --model /path/to/converted-rwkv7-hf \
-  --train-bin /path/to/binidx/train \
-  --ctx-len 2048 \
+  --train-file data/processed/train.jsonl \
+  --val-file data/processed/val.jsonl \
   --output-dir outputs/mtp_8gpu \
   --depth 4 --lr 6e-4 --warmup 47 --loss-gamma 4.0 \
   --grad-accum 32 --max-steps 1000
@@ -274,8 +354,8 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The tests are CPU-only and cover packing, boundary masking, the lazy JSONL
-loader and collation.
+The tests are CPU-only and cover pipeline normalization/filter/split helpers,
+packing, boundary masking, the lazy JSONL loader and collation.
 
 ## Deterministic data order
 

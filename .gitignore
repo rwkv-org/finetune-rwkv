@@ -23,7 +23,13 @@ wandb/
 *.bin
 *.idx
 *.jsonl
+*.parquet
 !data/sample_messages.jsonl
+
+# generated data directories
+data/raw/
+data/processed/
+data/packed*/
 
 # local scratch
 *.orig
