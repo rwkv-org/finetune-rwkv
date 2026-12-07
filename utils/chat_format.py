@@ -53,7 +53,7 @@ from typing import Iterable, Sequence
 
 SEP = "\u273f"  # ✿  id 10060, separator + stop token
 CLOSED_THINK = "<think></think"  # no trailing ">": the model emits it
-OPEN_THINK = "<think>"
+OPEN_THINK = "<think"  # no trailing ">": the model emits it before reasoning
 CLOSE_THINK = "</think>"
 STOP_STRINGS = [SEP, "\nUser:", "\n### User"]
 DEFAULT_SYSTEM = "You are a helpful assistant."
@@ -112,11 +112,9 @@ def build_pieces(
       ``reasoning`` field, supervised as ``>reasoning</think>answer✿``.
 
     ``style="chatml"`` renders Qwen-compatible ChatML (see
-    Qwen ChatML template); ``think`` selects none / closed / open as well
+    Qwen ChatML template); ``think`` selects none / auto / closed / open as well
     (``closed`` writes the empty Qwen3.8 reasoning block as prompt bytes and
-    ``open`` puts ``reasoning`` inside it).  The old sentence said ``think``
-    was ignored because the whole
-    answer lives in ``content``.
+    ``open`` puts ``reasoning`` inside it).
     """
     if style not in ("bot", "chatml"):
         raise ValueError(f"unknown style: {style!r}")

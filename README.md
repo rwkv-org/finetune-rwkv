@@ -18,6 +18,9 @@ site-specific launch recipes. Paths and hyper-parameters are arguments.
 ```text
 train/train_packed.py       packed SFT trainer
 train_mtp.py                CLI for the MTP trainer
+eval/run_eval.py            unified multi-GPU evaluation runner (gsm8k/math500/aime25/humaneval/agent/bfcl)
+eval/suites.py              suite loaders and graders
+eval/common.py              shared generation, extraction and tool-call helpers
 mtp/head.py                 LightMTP block / head and acceptance metrics
 mtp/checkpoint.py           safetensors save/load helpers
 mtp/train.py                frozen-base MTP training loop
@@ -374,6 +377,36 @@ python utils/shuffle_packs.py \
   --src data/packed/train.parquet \
   --dst data/packed/train_shuf.parquet --seed 0
 ```
+
+## Evaluation
+
+`eval/run_eval.py` runs `gsm8k`, `math500`, `aime25`, `humaneval`, `agent` (163
+built-in tool-calling cases) and `bfcl` (BFCL v4 AST check) in-process across a
+`--gpus × --per-gpu` dynamic work-stealing worker pool—no HTTP server pool
+required:
+
+```bash
+python eval/run_eval.py \
+  --model /path/to/converted-rwkv7-hf \
+  --suites gsm8k,math500,humaneval,bfcl \
+  --gpus 8 --per-gpu 4 --batch-size 4 \
+  --think auto \
+  --out-dir outputs/eval --tag run1
+```
+
+Single-GPU / LoRA adapter smoke check (in-process, no subprocess overhead):
+
+```bash
+python eval/run_eval.py \
+  --model /path/to/converted-rwkv7-hf \
+  --adapter outputs/sft_sample/checkpoint-20 \
+  --suites gsm8k,humaneval,agent \
+  --gpus 1 --per-gpu 1 --limit 10 \
+  --out-dir outputs/eval --tag smoke
+```
+
+Outputs a merged `eval_<tag>.json` plus a Markdown summary table; per-worker logs
+are kept under `<out-dir>/logs/`.
 
 ## Merge a LoRA adapter
 

@@ -27,6 +27,7 @@ FSDP_RESHARD="${FSDP_RESHARD:-true}"
 FSDP_STATE_DICT="${FSDP_STATE_DICT:-FULL_STATE_DICT}"
 
 export TOKENIZERS_PARALLELISM=false
+export RWKV7_KERNEL_BACKEND="${RWKV7_KERNEL_BACKEND:-fla}"
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 
 exec "${PY}" -m accelerate.commands.launch \

@@ -17,6 +17,33 @@ import torch.nn.functional as F
 from transformers import AutoModelForCausalLM
 
 
+def _load_row(path: str, row_index: int) -> dict:
+    if row_index < 0:
+        raise ValueError(f"--row must be non-negative, got {row_index}")
+    if path.endswith(".parquet"):
+        import pyarrow.parquet as pq
+
+        pf = pq.ParquetFile(path)
+        seen = 0
+        for rg in range(pf.num_row_groups):
+            rg_rows = pf.metadata.row_group(rg).num_rows
+            if seen + rg_rows > row_index:
+                table = pf.read_row_group(rg)
+                return table.slice(row_index - seen, 1).to_pylist()[0]
+            seen += rg_rows
+        raise IndexError(f"row {row_index} out of range for {path} ({seen} rows)")
+
+    with open(path, encoding="utf-8") as handle:
+        seen = 0
+        for line in handle:
+            if not line.strip():
+                continue
+            if seen == row_index:
+                return json.loads(line)
+            seen += 1
+    raise IndexError(f"row {row_index} out of range for {path} ({seen} rows)")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True)
@@ -25,7 +52,7 @@ def main():
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
 
-    row = json.loads(open(args.data, encoding="utf-8").readlines()[args.row])
+    row = _load_row(args.data, args.row)
     ids = torch.tensor(row["input_ids"], dtype=torch.long)
     labels = torch.tensor(row["labels"], dtype=torch.long)
     seq_lens = [int(x) for x in row["seq_lens"]]

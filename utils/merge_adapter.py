@@ -20,7 +20,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 CODE_FILES = [
     "__init__.py", "modeling_rwkv7.py", "configuration_rwkv7.py",
-    "rwkv7_kernels.py", "hf_rwkv_tokenizer.py", "rwkv_vocab.txt",
+    "kernel.py", "rwkv7_kernels.py", "hf_rwkv_tokenizer.py", "rwkv_vocab.txt",
     "rwkv_vocab_v20230424.txt",
 ]
 TEMPLATE_FILES = [
